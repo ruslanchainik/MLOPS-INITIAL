@@ -5,6 +5,7 @@ from fastapi import Request
 from sqlalchemy import URL
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from mlops.db import factcheck as _factcheck  # noqa: F401 — register additive tables
 from mlops.db import metadata
 
 

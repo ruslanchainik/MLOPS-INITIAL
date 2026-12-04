@@ -11,13 +11,37 @@ x-telemetry: &telemetry
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   DEPLOYMENT_ENVIRONMENT: ${DEPLOYMENT_ENVIRONMENT:-local}
 
+x-agent: &agent
+  LLM_ENABLED: ${LLM_ENABLED:-false}
+  LLM_MOCK_MODE: ${LLM_MOCK_MODE:-true}
+  LLM_REQUIRE_APPROVAL: ${LLM_REQUIRE_APPROVAL:-true}
+  LLM_MODEL: ${LLM_MODEL:-bonsai2-27b}
+  LLM_BASE_URL: ${LLM_BASE_URL:-https://ftii.llm.actcognitive.org/v1}
+  LLM_MAX_CONCURRENT_REQUESTS: ${LLM_MAX_CONCURRENT_REQUESTS:-2}
+  LLM_REQUESTS_PER_MINUTE: ${LLM_REQUESTS_PER_MINUTE:-20}
+  LLM_TOKENS_PER_MINUTE: ${LLM_TOKENS_PER_MINUTE:-100000}
+  LLM_REQUEST_TIMEOUT_SECONDS: ${LLM_REQUEST_TIMEOUT_SECONDS:-45}
+  LLM_ENABLE_THINKING: ${LLM_ENABLE_THINKING:-false}
+  AGENT_QUEUE_NAME: ${AGENT_QUEUE_NAME:-agent_tasks}
+  AGENT_QUEUE_MAX_LENGTH: ${AGENT_QUEUE_MAX_LENGTH:-20}
+  SEARCH_ENABLED: ${SEARCH_ENABLED:-false}
+  SEARCH_MOCK_MODE: ${SEARCH_MOCK_MODE:-true}
+  WIKIPEDIA_MAX_CHARS: ${WIKIPEDIA_MAX_CHARS:-10000}
+  S3_ENDPOINT_URL: http://rustfs:9000
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:?Set S3_ACCESS_KEY in .env}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env}
+  IMAGE_BUCKET: ${IMAGE_BUCKET:-factcheck-images}
+  IMAGE_MAX_BYTES: ${IMAGE_MAX_BYTES:-5242880}
+  IMAGE_MAX_COUNT: ${IMAGE_MAX_COUNT:-3}
+  IMAGE_MAX_PIXELS: ${IMAGE_MAX_PIXELS:-16000000}
+
 services:
   app:
     build: .
     ports:
       - "127.0.0.1:${APP_PORT:-8001}:8000"
     environment:
-      <<: *telemetry
+      <<: [*telemetry, *agent]
       OTEL_SERVICE_NAME: mlops-api
       DB_HOST: db
       DB_PORT: "5432"
@@ -78,6 +102,38 @@ services:
     depends_on:
       app:
         condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+      start_period: 20s
+    stop_grace_period: 120s
+    mem_limit: 1g
+    networks:
+      - backend
+
+  agent-worker:
+    build: .
+    command: uvicorn mlops.agent_worker:app --host 0.0.0.0 --port 8000 --no-access-log
+    environment:
+      <<: [*telemetry, *agent]
+      OTEL_SERVICE_NAME: mlops-agent-worker
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      DB_HOST: db
+      DB_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_MODEL_NAME: ${MLFLOW_MODEL_NAME:-claim-veracity}
+      MLFLOW_MODEL_ALIAS: ${MLFLOW_MODEL_ALIAS:-champion}
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+    depends_on:
+      app:
+        condition: service_healthy
+      bucket-init:
+        condition: service_completed_successfully
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
       interval: 5s
@@ -180,6 +236,7 @@ services:
       RUSTFS_CONSOLE_ENABLE: "true"
     ports:
       - "127.0.0.1:9001:9001"
+      - "127.0.0.1:9000:9000"
     volumes:
       - rustfs_data:/data
     healthcheck:
@@ -203,6 +260,7 @@ services:
       AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?Set S3_SECRET_KEY in .env}
       AWS_DEFAULT_REGION: us-east-1
       MLFLOW_BUCKET: ${MLFLOW_BUCKET:?Set MLFLOW_BUCKET in .env}
+      IMAGE_BUCKET: ${IMAGE_BUCKET:-factcheck-images}
     entrypoint:
       - python
       - -c
@@ -212,13 +270,13 @@ services:
         from botocore.exceptions import ClientError
 
         s3 = boto3.client("s3", endpoint_url=os.environ["MLFLOW_S3_ENDPOINT_URL"])
-        bucket = os.environ["MLFLOW_BUCKET"]
-        try:
-            s3.head_bucket(Bucket=bucket)
-            print(f"bucket {bucket} already exists")
-        except ClientError:
-            s3.create_bucket(Bucket=bucket)
-            print(f"bucket {bucket} created")
+        for bucket in {os.environ["MLFLOW_BUCKET"], os.environ["IMAGE_BUCKET"]}:
+            try:
+                s3.head_bucket(Bucket=bucket)
+                print(f"bucket {bucket} already exists")
+            except ClientError:
+                s3.create_bucket(Bucket=bucket)
+                print(f"bucket {bucket} created")
     networks:
       - backend
 

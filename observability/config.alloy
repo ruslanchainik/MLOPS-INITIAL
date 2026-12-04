@@ -18,7 +18,7 @@ discovery.relabel "logs" {
 
 	rule {
 		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
-		regex         = "app|source|worker"
+		regex         = "app|source|worker|agent-worker"
 		action        = "keep"
 	}
 
