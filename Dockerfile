@@ -15,6 +15,8 @@ RUN poetry --no-cache install --only main,web --no-root --no-interaction --no-an
 RUN useradd --create-home --uid 10001 app \
     && mkdir -p /var/lib/mlops && chown app:app /var/lib/mlops
 COPY src/ ./src/
+COPY alembic.ini ./
+COPY migrations/ ./migrations/
 RUN poetry install --only-root --no-interaction --no-ansi
 
 USER app

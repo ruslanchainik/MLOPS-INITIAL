@@ -24,3 +24,16 @@ class TaskMessage:
             ensure_ascii=False,
             separators=(",", ":"),
         ).encode("utf-8")
+
+
+@dataclass(frozen=True, slots=True)
+class AgentTaskMessage:
+    task_id: str
+
+    def __post_init__(self):
+        if not isinstance(self.task_id, str) or str(UUID(self.task_id)) != self.task_id:
+            raise ValueError("task_id must be a canonical UUID string")
+
+    def to_bytes(self) -> bytes:
+        # The worker reads text and image object IDs from PostgreSQL, never queue blobs.
+        return json.dumps({"task_id": self.task_id}, separators=(",", ":")).encode()
