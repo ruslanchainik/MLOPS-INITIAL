@@ -30,11 +30,12 @@ class ContextFormatter(JsonFormatter):
     def serialize_log_record(self, log_record):
         output = super().serialize_log_record(log_record)
         output = re.sub(r"(\w+(?:\+\w+)?://)[^\s/@]+:[^\s/@]+@", r"\1***@", output)
+        output = re.sub(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1***", output)
         for name, value in os.environ.items():
             if (
                 value
                 and len(value) >= 4
-                and any(s in name for s in ("PASSWORD", "SECRET", "TOKEN"))
+                and any(s in name for s in ("PASSWORD", "SECRET", "TOKEN", "API_KEY", "ACCESS_KEY"))
             ):
                 output = output.replace(value, "***")
         return output
@@ -63,3 +64,6 @@ def configure_logging() -> None:
             logger.handlers.clear()
             logger.propagate = True
     logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+    # SDK debug logging may include request bodies and headers.
+    for name in ("openai", "httpx", "httpcore", "botocore", "boto3", "aiohttp"):
+        logging.getLogger(name).setLevel(logging.WARNING)

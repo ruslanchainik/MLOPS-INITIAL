@@ -1,6 +1,7 @@
 import logging
 import math
-from typing import Annotated
+from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
@@ -17,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 class ProcessRequest(BaseModel):
     text: Annotated[str, Field(min_length=1)]
+    mode: Literal["fast", "deep"] | None = None
+    image_ids: list[UUID] = Field(default_factory=list, max_length=5)
 
     @field_validator("text")
     @classmethod
@@ -28,6 +31,22 @@ class ProcessRequest(BaseModel):
 
 @router.post("/api/v1/tasks", status_code=202)
 async def process(payload: ProcessRequest, request: Request) -> dict[str, str]:
+    if payload.mode is not None or payload.image_ids:
+        from pydantic import ValidationError
+
+        from mlops.agent.contracts import FactcheckRequest
+        from mlops.api.factchecks import submit
+
+        try:
+            value = FactcheckRequest(
+                text=payload.text, mode=payload.mode or "fast", image_ids=payload.image_ids
+            )
+        except ValidationError:
+            raise HTTPException(
+                422, "Use a statement in Fast mode; images require Deep mode"
+            ) from None
+        return await submit(value, request)
+    telemetry.factcheck_requests.add(1, {"mode": "fast"})
     task = TaskMessage.new(payload.text)
     request.state.task_id = task.task_id
     token = task_id.set(task.task_id)

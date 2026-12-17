@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Проверка фактов</title>
+  <link rel="stylesheet" href="/static/chat.css?v=minimal-chat">
+  <script src="/static/chat.js?v=bonsai-quota" defer></script>
+</head>
+<body>
+  <aside class="sidebar" aria-label="История проверок">
+    <button id="new-chat" class="outline new-chat" type="button"><span aria-hidden="true">＋</span> Новая проверка</button>
+    <details id="history-panel" open>
+      <summary>История запросов</summary>
+      <nav id="history" aria-label="История запросов"></nav>
+      <button id="history-more" class="text-button" type="button" hidden>Ещё</button>
+    </details>
+  </aside>
+  <main id="main" class="empty">
+    <header class="top">
+      <div class="connection">
+        <button id="connection-check" class="outline" type="button">Проверить связь с Bonsai</button>
+        <p id="connection-result" role="status" hidden></p>
+      </div>
+    </header>
+    <section id="conversation" class="conversation" aria-live="polite" aria-label="Результат проверки"></section>
+    <section class="compose" aria-label="Новая проверка">
+      <form id="composer">
+        <label for="claim" class="sr-only">Утверждение для проверки</label>
+        <textarea id="claim" rows="3" maxlength="16000" placeholder="Введите утверждение для проверки"></textarea>
+        <div id="attachments" class="attachments" aria-label="Изображения" hidden></div>
+        <div class="compose-actions">
+          <fieldset class="mode-picker">
+            <legend class="sr-only">Режим обработки</legend>
+            <label><input type="radio" name="mode" value="fast" checked><span>Fast</span></label>
+            <label><input type="radio" name="mode" value="deep"><span>Deep</span></label>
+          </fieldset>
+          <button id="send" class="primary" type="submit" aria-describedby="mode-note" disabled>Проверить</button>
+        </div>
+      </form>
+      <p id="mode-note" class="mode-note" hidden></p>
+      <p id="error" class="form-error" role="alert" hidden></p>
+    </section>
+  </main>
+</body>
+</html>

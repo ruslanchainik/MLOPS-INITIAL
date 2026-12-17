@@ -18,12 +18,14 @@ from faststream.rabbit.opentelemetry import RabbitTelemetryMiddleware
 from faststream.rabbit.schemas import QueueType
 from opentelemetry import propagate, trace
 from pamqp.commands import Basic
+from sqlalchemy import update
 from sqlalchemy.dialects.postgresql import insert
 
 from mlops.config import Settings
 from mlops.core import telemetry
 from mlops.core.logging import configure_logging, task_id
 from mlops.db import task_results
+from mlops.db.factcheck import factchecks
 from mlops.db.session import create_db_engine
 from mlops.messaging import TaskMessage
 from mlops.model import load_registered_model, single_binary_prediction
@@ -197,6 +199,21 @@ async def _handle_task(body: bytes, message: RabbitMessage) -> None:
                     .on_conflict_do_nothing(index_elements=["task_id"])
                     .returning(task_results.c.task_id)
                 )
+                # Additive chat history; legacy producer tasks need no pending row.
+                if saved:
+                    await connection.execute(
+                        update(factchecks)
+                        .where(factchecks.c.task_id == task.task_id)
+                        .values(
+                            status="completed",
+                            verdict=prediction,
+                            model_name=loaded.name,
+                            model_version=loaded.version,
+                            processing_seconds=duration,
+                            completed_at=datetime.now(UTC),
+                            explanation="Прогноз обученной ML-модели; поиск источников не выполнялся.",
+                        )
+                    )
     except Exception as error:
         telemetry.record_error(error)
         telemetry.processed.add(1, {"result": "error"})
@@ -205,11 +222,30 @@ async def _handle_task(body: bytes, message: RabbitMessage) -> None:
         await transfer_failed_task(body, message, target, attempt + 1)
         if attempt >= 2:
             telemetry.processed.add(1, {"result": "dlq"})
+            if "task" in locals():
+                async with engine.begin() as connection:
+                    await connection.execute(
+                        update(factchecks)
+                        .where(factchecks.c.task_id == task.task_id)
+                        .values(
+                            status="failed",
+                            error="ml_processing_error",
+                            completed_at=datetime.now(UTC),
+                        )
+                    )
         logger.warning(
             "task_dlq" if attempt >= 2 else "task_retry",
             extra={"attempt": attempt + 1, "target": target},
         )
     else:
+        if saved:
+            telemetry.factcheck_completed.add(
+                1, {"mode": "fast", "verdict": prediction, "execution": "ml"}
+            )
+            telemetry.factcheck_duration.record(
+                telemetry.message_age(message.headers, "created_at_epoch") or duration,
+                {"mode": "fast", "execution": "ml"},
+            )
         telemetry.processed.add(1, {"result": "ok" if saved else "duplicate"})
         age = telemetry.message_age(message.headers, "created_at_epoch")
         if age is not None:

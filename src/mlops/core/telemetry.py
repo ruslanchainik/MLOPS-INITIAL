@@ -34,6 +34,15 @@ redeliveries = meter.create_counter("mlops_worker_redeliveries")
 in_flight = meter.create_up_down_counter("mlops_worker_in_flight")
 inference_duration = meter.create_histogram("mlops_inference_duration", unit="s")
 task_duration = meter.create_histogram("mlops_task_duration", unit="s")
+factcheck_requests = meter.create_counter("mlops_factcheck_requests")
+factcheck_completed = meter.create_counter("mlops_factcheck_completed")
+factcheck_duration = meter.create_histogram("mlops_factcheck_duration", unit="s")
+llm_calls = meter.create_counter("mlops_llm_calls")
+llm_tokens = meter.create_counter("mlops_llm_tokens")
+llm_errors = meter.create_counter("mlops_llm_errors")
+agent_iterations = meter.create_counter("mlops_agent_iterations")
+agent_tools = meter.create_counter("mlops_agent_tools")
+agent_limits = meter.create_counter("mlops_agent_limits")
 
 
 def histogram_bounds(delay: float) -> tuple[float, ...]:
@@ -105,9 +114,38 @@ def configure_telemetry(service: str) -> None:
         views=[
             View(
                 instrument_name=name,
-                aggregation=ExplicitBucketHistogramAggregation(boundaries=histogram_bounds(delay)),
+                aggregation=ExplicitBucketHistogramAggregation(
+                    boundaries=(
+                        (
+                            0.01,
+                            0.1,
+                            0.5,
+                            1,
+                            2.5,
+                            5,
+                            10,
+                            30,
+                            60,
+                            120,
+                            180,
+                            300,
+                            600,
+                            1800,
+                            3600,
+                            10800,
+                            86400,
+                        )
+                        if name == "mlops_factcheck_duration"
+                        else histogram_bounds(delay)
+                    )
+                ),
             )
-            for name in ("mlops_inference_duration", "mlops_api_duration", "mlops_task_duration")
+            for name in (
+                "mlops_inference_duration",
+                "mlops_api_duration",
+                "mlops_task_duration",
+                "mlops_factcheck_duration",
+            )
         ],
     )
     metrics.set_meter_provider(metric_provider)
